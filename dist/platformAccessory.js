@@ -77,47 +77,60 @@ class MolekulePlatformAccessory {
             .onGet(this.getSpeed.bind(this));
         // FilterChangeIndication / FilterLifeLevel belong to FilterMaintenance, not
         // AirPurifier — expose them on a linked FilterMaintenance service.
-        this.filterService = this.linkSensor(this.accessory.getService(S.FilterMaintenance) ||
-            this.accessory.addService(S.FilterMaintenance));
-        this.filterService
-            .getCharacteristic(C.FilterChangeIndication)
-            .onGet(this.getFilterChange.bind(this));
-        this.filterService
-            .getCharacteristic(C.FilterLifeLevel)
-            .onGet(this.getFilterStatus.bind(this));
+        if (!(this.config.hideFilterSensor ?? false)) {
+            this.filterService = this.linkSensor(this.accessory.getService(S.FilterMaintenance) ||
+                this.accessory.addService(S.FilterMaintenance));
+            this.filterService
+                .getCharacteristic(C.FilterChangeIndication)
+                .onGet(this.getFilterChange.bind(this));
+            this.filterService
+                .getCharacteristic(C.FilterLifeLevel)
+                .onGet(this.getFilterStatus.bind(this));
+        }
+        else {
+            this.removeService(S.FilterMaintenance);
+        }
         // Air-quality data lives on its own sensor services (never on AirPurifier,
         // where these characteristics are not permitted).
-        if (aq >= 1) {
+        if (aq >= 1 && !(this.config.hideAirQualitySensor ?? false)) {
             this.aqiService = this.linkSensor(this.accessory.getService(S.AirQualitySensor) ||
                 this.accessory.addService(S.AirQualitySensor, name + " Air Quality"), name + " Air Quality");
             this.aqiService.getCharacteristic(C.AirQuality).onGet(this.getAirQuality.bind(this));
             // Pre-declare the optional characteristics we publish so HomeKit advertises
             // them from the start rather than on first update.
-            this.aqiService.getCharacteristic(C.PM2_5Density);
+            // HomeKit caps the density characteristics at 1000 by default, but
+            // Molekule regularly reports more (e.g. TVOC in the thousands), which
+            // HAP-NodeJS would clamp/warn about. Raise the ceilings.
+            this.aqiService.getCharacteristic(C.PM2_5Density).setProps({ maxValue: 10000 });
             this.aqiService.getCharacteristic(C.StatusActive);
             this.aqiService.getCharacteristic(C.StatusFault);
             if (aq === 1) {
-                this.aqiService.getCharacteristic(C.PM10Density);
-                this.aqiService.getCharacteristic(C.VOCDensity);
+                this.aqiService.getCharacteristic(C.PM10Density).setProps({ maxValue: 10000 });
+                this.aqiService.getCharacteristic(C.VOCDensity).setProps({ maxValue: 100000 });
             }
         }
         else {
             this.removeService(S.AirQualitySensor);
         }
         // CO2 and humidity are only reported by the full-sensor devices (Air Pro).
-        if (aq === 1) {
+        // co2Mode: "alert" (default) | "level" (reading only, never alarms) | "hidden".
+        if (aq === 1 && this.co2Mode !== "hidden") {
             this.co2Service = this.linkSensor(this.accessory.getService(S.CarbonDioxideSensor) ||
                 this.accessory.addService(S.CarbonDioxideSensor, name + " CO2"), name + " CO2");
             this.co2Service.getCharacteristic(C.CarbonDioxideLevel);
             this.co2Service.getCharacteristic(C.StatusActive);
             this.co2Service.getCharacteristic(C.StatusFault);
+        }
+        else {
+            this.removeService(S.CarbonDioxideSensor);
+        }
+        if (aq === 1 && !(this.config.hideHumiditySensor ?? false)) {
             this.humidityService = this.linkSensor(this.accessory.getService(S.HumiditySensor) ||
                 this.accessory.addService(S.HumiditySensor, name + " Humidity"), name + " Humidity");
             this.humidityService.getCharacteristic(C.StatusActive);
             this.humidityService.getCharacteristic(C.StatusFault);
         }
         else {
-            this.removeService(S.CarbonDioxideSensor);
             this.removeService(S.HumiditySensor);
         }
         // Optional "Quiet Mode" switch for Air Pro (silent auto). Kept on this
@@ -159,6 +172,11 @@ class MolekulePlatformAccessory {
         const svc = this.accessory.getService(type);
         if (svc)
             this.accessory.removeService(svc);
+    }
+    /** How the CO2 sensor is exposed: "alert" (default), "level" or "hidden". */
+    get co2Mode() {
+        const mode = this.config.co2Mode;
+        return mode === "level" || mode === "hidden" ? mode : "alert";
     }
     /** Map Molekule's coarse aqi label to a HomeKit AirQuality level. */
     aqiFromLabel(label) {
@@ -245,7 +263,7 @@ class MolekulePlatformAccessory {
         this.quietSwitch?.updateCharacteristic(C.On, !!this.state.silent);
         this.setSensorStatus(online);
         // Air-quality values come from a separate per-device endpoint.
-        if (this.aqiService)
+        if (this.aqiService || this.co2Service || this.humidityService)
             await this.updateAirQuality();
         this.log.debug(device.name, this.state);
     }
@@ -278,7 +296,10 @@ class MolekulePlatformAccessory {
         if (this.co2Service) {
             const co2 = stats["CO2"] ?? 0;
             this.co2Service.updateCharacteristic(C.CarbonDioxideLevel, co2);
-            this.co2Service.updateCharacteristic(C.CarbonDioxideDetected, co2 > Number(this.config.co2Threshold ?? 1000)
+            // In "level" mode the reading is shown but the sensor never alarms.
+            const abnormal = this.co2Mode === "alert" &&
+                co2 > Number(this.config.co2Threshold ?? 1000);
+            this.co2Service.updateCharacteristic(C.CarbonDioxideDetected, abnormal
                 ? C.CarbonDioxideDetected.CO2_LEVELS_ABNORMAL
                 : C.CarbonDioxideDetected.CO2_LEVELS_NORMAL);
         }

@@ -49,13 +49,42 @@
         "default": false,
         "description": "Add a 'Quiet Mode' switch to the purifier (Air Pro only) — a live toggle for Quiet (silent) mode. Turning it on enables Auto + Quiet. Independent of the default above; the two stay in sync. Ungroup in the Home app for its own tile."
       },
+      "co2Mode": {
+        "title": "CO₂ Sensor",
+        "type": "string",
+        "default": "alert",
+        "oneOf": [
+          { "title": "Show level and alert above threshold", "enum": ["alert"] },
+          { "title": "Show level only (never alert)", "enum": ["level"] },
+          { "title": "Hide CO₂ sensor", "enum": ["hidden"] }
+        ],
+        "description": "Air Pro only. 'Level only' keeps the ppm reading in HomeKit but never reports CO₂ as detected, so you get no alerts."
+      },
       "co2Threshold": {
         "title": "CO₂ Alarm Threshold (ppm)",
         "type": "integer",
         "default": 1000,
         "minimum": 400,
         "maximum": 5000,
-        "description": "CO₂ level (ppm) above which the CO₂ sensor reports an abnormal/detected state."
+        "description": "CO₂ level (ppm) above which the CO₂ sensor reports an abnormal/detected state. Only used when the CO₂ sensor is set to alert."
+      },
+      "hideAirQualitySensor": {
+        "title": "Hide Air Quality Sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Don't expose the Air Quality sensor (air quality rating, PM2.5, PM10, VOC)."
+      },
+      "hideHumiditySensor": {
+        "title": "Hide Humidity Sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Don't expose the Humidity sensor (Air Pro only)."
+      },
+      "hideFilterSensor": {
+        "title": "Hide Filter Status",
+        "type": "boolean",
+        "default": false,
+        "description": "Don't expose filter life or the Change Filter warning."
       },
       "pollInterval": {
         "title": "Poll Interval (seconds)",

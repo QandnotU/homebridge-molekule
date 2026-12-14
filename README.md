@@ -47,7 +47,11 @@ Configure via the Homebridge UI (recommended), or add a platform block to `confi
   "excludeAirMiniPlus": false,
   "silentAuto": false,
   "quietMode": false,
+  "co2Mode": "alert",
   "co2Threshold": 1000,
+  "hideAirQualitySensor": false,
+  "hideHumiditySensor": false,
+  "hideFilterSensor": false,
   "pollInterval": 30
 }
 ```
@@ -61,7 +65,11 @@ Configure via the Homebridge UI (recommended), or add a platform block to `confi
 | `excludeAirMiniPlus` | `false` | Skip Air Mini+ devices so you can use their built-in HomeKit support instead. |
 | `silentAuto` | `false` | Default only: when a device is switched to Auto **from its purifier tile**, start in Quiet vs Standard (Air Pro). |
 | `quietMode` | `false` | Add a **Quiet Mode** switch (Air Pro) — a live toggle for Quiet (silent) auto. |
-| `co2Threshold` | `1000` | CO₂ level (ppm) above which the CO₂ sensor reports a detected/abnormal state. |
+| `co2Mode` | `"alert"` | How the CO₂ sensor appears (Air Pro): `"alert"` shows the level and alarms above `co2Threshold`; `"level"` shows the level but never alarms; `"hidden"` removes the sensor. |
+| `co2Threshold` | `1000` | CO₂ level (ppm) above which the CO₂ sensor reports a detected/abnormal state (only in `"alert"` mode). |
+| `hideAirQualitySensor` | `false` | Don't expose the Air Quality sensor (rating, PM2.5, PM10, VOC). |
+| `hideHumiditySensor` | `false` | Don't expose the Humidity sensor (Air Pro). |
+| `hideFilterSensor` | `false` | Don't expose filter life or the **Change Filter** warning. |
 | `pollInterval` | `30` | How often (seconds) device state is refreshed from the Molekule API. HomeKit changes apply instantly; this governs how fast changes made elsewhere show up. |
 
 > ⚠️ Use the correct password — repeated failed logins can require a full Molekule password reset.
@@ -74,9 +82,11 @@ Each device appears as an **Air Purifier** accessory with, depending on the mode
 - **Fan speed** — the slider snaps to the device's real speeds
 - **Filter life** and a **Change Filter** indicator (linked FilterMaintenance service)
 - **Air quality** — Air Quality, PM2.5/PM10/VOC on an Air Quality sensor
-- **CO₂** — a dedicated CO₂ sensor with a detected/normal alarm (Air Pro)
+- **CO₂** — a dedicated CO₂ sensor with a detected/normal alarm, or level-only (Air Pro)
 - **Humidity** — a Humidity sensor (Air Pro)
 - **Quiet Mode** — optional switch (Air Pro, when `quietMode` is enabled)
+
+Each sensor can be hidden in the plugin settings; hidden sensors are removed from HomeKit on the next Homebridge restart.
 
 The air-quality, CO₂, humidity, and Quiet services live on the purifier accessory so they move with it. In the Home app you can **Ungroup** the accessory to show each as its own tile while keeping them linked.
 
