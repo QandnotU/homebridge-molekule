@@ -90,7 +90,7 @@
         "title": "Hide Temperature Sensor",
         "type": "boolean",
         "default": false,
-        "description": "Don't expose the Temperature sensor (only on models that report temperature, e.g. PECOAir+)."
+        "description": "Don't expose the Temperature sensor (only on models that report temperature, e.g. PECOAir / PECOAir+)."
       },
       "pollInterval": {
         "title": "Poll Interval (seconds)",

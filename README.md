@@ -16,17 +16,25 @@ Exposes your Molekule devices to Apple HomeKit — power, fan speed, Auto (smart
 | Air Mini / Air Mini Basic | 5 | — | — |
 | Air Mini Pro (Air Mini+) | 5 | ✅ | PM2.5 |
 | Air Pro (Sequoia) | 6 | ✅ (+ Quiet) | PM2.5, PM10, VOC, CO₂, Humidity |
-| PECOAir+ (new) | ? | ? | Detected automatically — see [below](#pecoair-and-other-new-models) |
+| PECOAir (new) | ? | ? | Detected automatically — see [below](#new-models-pecoair-and-pecoair) |
+| PECOAir+ (new) | ? | ? | Detected automatically — see [below](#new-models-pecoair-and-pecoair) |
 
 Names are pulled from the Molekule app. Models the plugin doesn't recognise yet get basic controls (power, a 6-step fan speed, filter life), and their sensors are detected automatically from what the Molekule API reports.
 
-### PECOAir+ and other new models
+### New models: PECOAir and PECOAir+
 
-Molekule's new **PECOAir+** has sensors earlier models don't (temperature and "true" CO₂, alongside PM, VOC and humidity) and new modes (Auto Protect, Sleep, Deep Clean). It isn't fully supported yet because no one has shared its details, and Molekule's API doesn't reveal anything about a model until it's on someone's account.
+Molekule's new purifiers have sensors earlier models don't, and new modes (Auto Protect, Sleep, Deep Clean):
 
-What should already work: power, fan speed, filter life, and any sensors the API reports for it (air quality, CO₂, humidity and temperature). Auto mode and the new modes aren't wired up yet — Sleep or Deep Clean show in HomeKit as the purifier being on.
+- **PECOAir** — PM, VOC, humidity and temperature sensors.
+- **PECOAir+** — the same, plus a second VOC sensor and a "true" CO₂ sensor. Only the PECOAir+ gets the Molekule app's *Environmental Intelligence* (how favourable the room is for mold and viruses); if the API exposes those scores, they could become HomeKit sensors later.
 
-**Have a PECOAir+ (or another model that isn't recognised) and want it supported?** You can help in a couple of minutes:
+Both cover rooms up to 875 sq ft and share the same filters and modes.
+
+They aren't fully supported yet because no one has shared their details, and Molekule's API doesn't reveal anything about a model until it's on someone's account.
+
+What should already work: power, fan speed, filter life, and whichever sensors the API reports for the device (air quality, humidity, temperature, and CO₂ on the PECOAir+). Auto mode and the new modes aren't wired up yet — Sleep or Deep Clean show in HomeKit as the purifier being on.
+
+**Have a PECOAir, PECOAir+ (or another model that isn't recognised) and want it supported?** You can help in a couple of minutes:
 
 1. Install the latest version of the plugin and restart Homebridge.
 2. In the Homebridge log, find the warning that starts with *"… is a model this plugin doesn't recognise yet"*. It lists the device's model name and the readings it reports, with the serial number and other identifiers removed.
@@ -87,7 +95,7 @@ Configure via the Homebridge UI (recommended), or add a platform block to `confi
 | `hideAirQualitySensor` | `false` | Don't expose the Air Quality sensor (rating, PM2.5, PM10, VOC). |
 | `hideHumiditySensor` | `false` | Don't expose the Humidity sensor (Air Pro). |
 | `hideFilterSensor` | `false` | Don't expose filter life or the **Change Filter** warning. |
-| `hideTemperatureSensor` | `false` | Don't expose the Temperature sensor (only on models that report temperature, e.g. PECOAir+). |
+| `hideTemperatureSensor` | `false` | Don't expose the Temperature sensor (only on models that report temperature, e.g. PECOAir / PECOAir+). |
 | `pollInterval` | `30` | How often (seconds) device state is refreshed from the Molekule API. HomeKit changes apply instantly; this governs how fast changes made elsewhere show up. |
 
 > ⚠️ Use the correct password — repeated failed logins can require a full Molekule password reset.
@@ -102,7 +110,7 @@ Each device appears as an **Air Purifier** accessory with, depending on the mode
 - **Air quality** — Air Quality, PM2.5/PM10/VOC on an Air Quality sensor
 - **CO₂** — a dedicated CO₂ sensor with a detected/normal alarm, or level-only (Air Pro)
 - **Humidity** — a Humidity sensor (Air Pro)
-- **Temperature** — a Temperature sensor (models that report it, e.g. PECOAir+)
+- **Temperature** — a Temperature sensor (models that report it, e.g. PECOAir / PECOAir+)
 - **Quiet Mode** — optional switch (Air Pro, when `quietMode` is enabled)
 
 Each sensor can be hidden in the plugin settings; hidden sensors are removed from HomeKit on the next Homebridge restart.
