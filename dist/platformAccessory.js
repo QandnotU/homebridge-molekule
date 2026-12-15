@@ -7,7 +7,8 @@ const aqiReport_1 = require("./aqiReport");
  * An instance of this class is created for each accessory the platform registers.
  * Each Molekule device is modelled as an AirPurifier plus, depending on the
  * device's capabilities, linked FilterMaintenance / AirQualitySensor /
- * CarbonDioxideSensor / HumiditySensor services (and an optional Quiet switch).
+ * CarbonDioxideSensor / HumiditySensor / TemperatureSensor services (and an
+ * optional Quiet switch).
  */
 class MolekulePlatformAccessory {
     constructor(platform, accessory, config, log, requester) {
@@ -16,6 +17,7 @@ class MolekulePlatformAccessory {
         this.config = config;
         this.log = log;
         this.requester = requester;
+        this.seenModes = new Set(["off", "smart", "manual"]);
         this.maxSpeed = this.accessory.context.device.capabilities?.MaxFanSpeed ?? 6; //defaults to max speed of 6 if device not in JSON
         this.state = {
             state: 0, //https://developers.homebridge.io/#/characteristic/CurrentAirPurifierState
@@ -31,6 +33,17 @@ class MolekulePlatformAccessory {
         const S = this.platform.Service;
         const name = accessory.context.device.name;
         const aq = this.accessory.context.device.capabilities?.AirQualityMonitor ?? 0;
+        // Which readings the device has: detected from the API for unrecognised
+        // models, otherwise taken from the known model's capabilities.
+        const detected = accessory.context.device.sensorTypes;
+        this.sensors = new Set(detected ??
+            (aq === 1
+                ? ["PM2_5", "PM10", "TVOC", "CO2", "RH"]
+                : aq === 2
+                    ? ["PM2_5"]
+                    : []));
+        this.temperatureKey = [...this.sensors].find((t) => /TEMP/i.test(t));
+        const hasAirQuality = ["PM2_5", "PM10", "TVOC"].some((t) => this.sensors.has(t));
         // HomeKit's FirmwareRevision only accepts up to three numeric components
         // (major.minor.revision). Molekule reports four (e.g. "9.4.32.3"), which the
         // Home app rejects and renders as "0.0" — trim to the first three.
@@ -92,7 +105,7 @@ class MolekulePlatformAccessory {
         }
         // Air-quality data lives on its own sensor services (never on AirPurifier,
         // where these characteristics are not permitted).
-        if (aq >= 1 && !(this.config.hideAirQualitySensor ?? false)) {
+        if (hasAirQuality && !(this.config.hideAirQualitySensor ?? false)) {
             this.aqiService = this.linkSensor(this.accessory.getService(S.AirQualitySensor) ||
                 this.accessory.addService(S.AirQualitySensor, name + " Air Quality"), name + " Air Quality");
             this.aqiService.getCharacteristic(C.AirQuality).onGet(this.getAirQuality.bind(this));
@@ -101,20 +114,20 @@ class MolekulePlatformAccessory {
             // HomeKit caps the density characteristics at 1000 by default, but
             // Molekule regularly reports more (e.g. TVOC in the thousands), which
             // HAP-NodeJS would clamp/warn about. Raise the ceilings.
-            this.aqiService.getCharacteristic(C.PM2_5Density).setProps({ maxValue: 10000 });
             this.aqiService.getCharacteristic(C.StatusActive);
             this.aqiService.getCharacteristic(C.StatusFault);
-            if (aq === 1) {
+            if (this.sensors.has("PM2_5"))
+                this.aqiService.getCharacteristic(C.PM2_5Density).setProps({ maxValue: 10000 });
+            if (this.sensors.has("PM10"))
                 this.aqiService.getCharacteristic(C.PM10Density).setProps({ maxValue: 10000 });
+            if (this.sensors.has("TVOC"))
                 this.aqiService.getCharacteristic(C.VOCDensity).setProps({ maxValue: 100000 });
-            }
         }
         else {
             this.removeService(S.AirQualitySensor);
         }
-        // CO2 and humidity are only reported by the full-sensor devices (Air Pro).
         // co2Mode: "alert" (default) | "level" (reading only, never alarms) | "hidden".
-        if (aq === 1 && this.co2Mode !== "hidden") {
+        if (this.sensors.has("CO2") && this.co2Mode !== "hidden") {
             this.co2Service = this.linkSensor(this.accessory.getService(S.CarbonDioxideSensor) ||
                 this.accessory.addService(S.CarbonDioxideSensor, name + " CO2"), name + " CO2");
             this.co2Service.getCharacteristic(C.CarbonDioxideLevel);
@@ -124,7 +137,7 @@ class MolekulePlatformAccessory {
         else {
             this.removeService(S.CarbonDioxideSensor);
         }
-        if (aq === 1 && !(this.config.hideHumiditySensor ?? false)) {
+        if (this.sensors.has("RH") && !(this.config.hideHumiditySensor ?? false)) {
             this.humidityService = this.linkSensor(this.accessory.getService(S.HumiditySensor) ||
                 this.accessory.addService(S.HumiditySensor, name + " Humidity"), name + " Humidity");
             this.humidityService.getCharacteristic(C.StatusActive);
@@ -132,6 +145,15 @@ class MolekulePlatformAccessory {
         }
         else {
             this.removeService(S.HumiditySensor);
+        }
+        if (this.temperatureKey && !(this.config.hideTemperatureSensor ?? false)) {
+            this.temperatureService = this.linkSensor(this.accessory.getService(S.TemperatureSensor) ||
+                this.accessory.addService(S.TemperatureSensor, name + " Temperature"), name + " Temperature");
+            this.temperatureService.getCharacteristic(C.StatusActive);
+            this.temperatureService.getCharacteristic(C.StatusFault);
+        }
+        else {
+            this.removeService(S.TemperatureSensor);
         }
         // Optional "Quiet Mode" switch for Air Pro (silent auto). Kept on this
         // accessory (linked to the purifier) so it groups/moves with the device;
@@ -172,6 +194,14 @@ class MolekulePlatformAccessory {
         const svc = this.accessory.getService(type);
         if (svc)
             this.accessory.removeService(svc);
+    }
+    /**
+     * HomeKit wants °C. The unit Molekule uses for temperature isn't documented,
+     * so treat values above 45 (implausible indoors in °C) as °F.
+     */
+    toCelsius(value) {
+        const c = value > 45 ? ((value - 32) * 5) / 9 : value;
+        return Math.round(Math.min(Math.max(c, -50), 100) * 10) / 10;
     }
     /** How the CO2 sensor is exposed: "alert" (default), "level" or "hidden". */
     get co2Mode() {
@@ -215,7 +245,12 @@ class MolekulePlatformAccessory {
         const fault = online
             ? StatusFault.NO_FAULT
             : StatusFault.GENERAL_FAULT;
-        for (const svc of [this.aqiService, this.co2Service, this.humidityService]) {
+        for (const svc of [
+            this.aqiService,
+            this.co2Service,
+            this.humidityService,
+            this.temperatureService,
+        ]) {
             svc?.updateCharacteristic(StatusActive, online);
             svc?.updateCharacteristic(StatusFault, fault);
         }
@@ -234,11 +269,18 @@ class MolekulePlatformAccessory {
             return;
         }
         device.capabilities = this.accessory.context.device.capabilities;
+        device.sensorTypes = this.accessory.context.device.sensorTypes;
         this.accessory.context.device = device;
         const online = device.online === "true";
         this.state.Speed = (+device.fanspeed * 100) / this.maxSpeed;
         this.state.Filter = +device.pecoFilter;
         this.state.auto = +(device.mode === "smart");
+        // Newer models have extra modes (e.g. Sleep, Deep Clean). They're shown as
+        // on/manual; log each unfamiliar one once so it can be supported later.
+        if (device.mode && !this.seenModes.has(device.mode)) {
+            this.seenModes.add(device.mode);
+            this.log.info(device.name, `reported a mode this plugin doesn't know yet ("${device.mode}"); showing it as on (manual).`);
+        }
         this.state.silent = +(device.silent === "1");
         if (device.mode !== "off") {
             this.state.On = C.Active.ACTIVE;
@@ -263,7 +305,10 @@ class MolekulePlatformAccessory {
         this.quietSwitch?.updateCharacteristic(C.On, !!this.state.silent);
         this.setSensorStatus(online);
         // Air-quality values come from a separate per-device endpoint.
-        if (this.aqiService || this.co2Service || this.humidityService)
+        if (this.aqiService ||
+            this.co2Service ||
+            this.humidityService ||
+            this.temperatureService)
             await this.updateAirQuality();
         this.log.debug(device.name, this.state);
     }
@@ -287,11 +332,10 @@ class MolekulePlatformAccessory {
             // Report the worse of the PM2.5-derived level and Molekule's own aqi label.
             this.state.airQuality = Math.max(this.aqiFromPm25(pm25), this.aqiFromLabel(this.accessory.context.device.aqi));
             this.aqiService.updateCharacteristic(C.AirQuality, this.state.airQuality);
-            // PM10 / VOC are only present on the full-sensor devices.
-            if ((this.accessory.context.device.capabilities?.AirQualityMonitor ?? 0) === 1) {
+            if (this.sensors.has("PM10"))
                 this.aqiService.updateCharacteristic(C.PM10Density, stats["PM10"] ?? 0);
+            if (this.sensors.has("TVOC"))
                 this.aqiService.updateCharacteristic(C.VOCDensity, stats["TVOC"] ?? 0);
-            }
         }
         if (this.co2Service) {
             const co2 = stats["CO2"] ?? 0;
@@ -304,6 +348,11 @@ class MolekulePlatformAccessory {
                 : C.CarbonDioxideDetected.CO2_LEVELS_NORMAL);
         }
         this.humidityService?.updateCharacteristic(C.CurrentRelativeHumidity, stats["RH"] ?? 0);
+        if (this.temperatureService && this.temperatureKey) {
+            const raw = stats[this.temperatureKey];
+            if (typeof raw === "number")
+                this.temperatureService.updateCharacteristic(C.CurrentTemperature, this.toCelsius(raw));
+        }
     }
     async handleActiveSet(value) {
         const { CurrentAirPurifierState, Active } = this.platform.Characteristic;

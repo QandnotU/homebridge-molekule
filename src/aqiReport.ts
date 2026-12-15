@@ -14,15 +14,39 @@ export class aqiReport {
   constructor(
     private readonly requester: HttpAJAX,
   ) {}
-  async getAqi(serialNumber: string): Promise<Record<string, number>> {
+  private async fetchSensorData(
+    serialNumber: string,
+  ): Promise<{ message?: string; sensorData?: aqiType[] }> {
     const extra =
       "/sensordata?aggregation=false&fromDate=" +
       (Date.now() - 1000 * 60 * 60) +
       "&resolution=5&toDate=" +
       Date.now();
-    const response = (await (
+    return (await (
       await this.requester.httpCall("GET", serialNumber + extra, "", 1)
     ).json()) as { message?: string; sensorData?: aqiType[] };
+  }
+
+  /**
+   * List the reading types a device actually reports (e.g. PM2_5, CO2, RH),
+   * ignoring aggregate (AGG_*) series and series with no valid value. Used to
+   * work out which sensors an unrecognised model has. Throws if the device has
+   * no sensor data at all.
+   */
+  async getSensorTypes(serialNumber: string): Promise<string[]> {
+    const response = await this.fetchSensorData(serialNumber);
+    if (!response?.sensorData) throw new Error("No sensor data");
+    return response.sensorData
+      .filter(
+        (p) =>
+          !p.type.startsWith("AGG_") &&
+          Object.values(p.sensorDataValue ?? {}).some((d) => d && d.v !== -1),
+      )
+      .map((p) => p.type);
+  }
+
+  async getAqi(serialNumber: string): Promise<Record<string, number>> {
+    const response = await this.fetchSensorData(serialNumber);
     const data: Record<string, number> = {
       PM2_5: 0,
       PM10: 0,

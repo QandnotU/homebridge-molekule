@@ -86,6 +86,12 @@
         "default": false,
         "description": "Don't expose filter life or the Change Filter warning."
       },
+      "hideTemperatureSensor": {
+        "title": "Hide Temperature Sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Don't expose the Temperature sensor (only on models that report temperature, e.g. PECOAir+)."
+      },
       "pollInterval": {
         "title": "Poll Interval (seconds)",
         "type": "integer",

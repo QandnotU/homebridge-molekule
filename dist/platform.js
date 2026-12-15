@@ -5,6 +5,7 @@ const settings_1 = require("./settings");
 const platformAccessory_1 = require("./platformAccessory");
 const cognito_1 = require("./cognito");
 const devices_json_1 = require("./devices.json");
+const aqiReport_1 = require("./aqiReport");
 let intervalID;
 const Models = devices_json_1.models;
 const refreshInterval = 60; //token refresh interval in minutes
@@ -85,17 +86,16 @@ class MolekuleHomebridgePlatform {
         this.log.debug(JSON.stringify(devicesQuery));
         // UUIDs we want to keep this run; anything cached but not listed here is removed.
         const keep = new Set();
-        devicesQuery.content.forEach((device) => {
+        for (const device of devicesQuery.content) {
             try {
                 this.log.debug("found device from API: " + JSON.stringify(device));
                 if (this.config.excludeAirMiniPlus && device.model === "Air Mini Pro") {
                     this.log.info("Excluding Air Mini+ device:", device.name);
-                    return; // not kept -> removed by the cleanup pass below
+                    continue; // not kept -> removed by the cleanup pass below
                 }
                 device.capabilities = Models[device.model];
-                if (!device.capabilities) {
-                    this.log.info("The device", device.name, "is not a known model. Using default values.");
-                }
+                if (!device.capabilities)
+                    await this.describeUnknownModel(device);
                 // Main air-purifier accessory.
                 const uuid = this.api.hap.uuid.generate(device.serialNumber);
                 keep.add(uuid);
@@ -105,7 +105,7 @@ class MolekuleHomebridgePlatform {
             catch (e) {
                 this.log.error("Failed to set up device " + (device?.name ?? "?") + ": " + e);
             }
-        });
+        }
         // Remove any cached accessories that are no longer wanted (device gone,
         // excluded, or Quiet Mode disabled).
         this.accessories.forEach((accessory) => {
@@ -116,6 +116,34 @@ class MolekuleHomebridgePlatform {
                 ]);
             }
         });
+    }
+    /**
+     * For a model not listed in devices.json, work out which sensors it has from
+     * the readings the API actually returns, and log one line describing the
+     * device so its owner can share it (in a GitHub issue) to get the model
+     * added properly. Identifiers such as the serial number are redacted.
+     */
+    async describeUnknownModel(device) {
+        try {
+            device.sensorTypes = await new aqiReport_1.aqiReport(this.requester).getSensorTypes(device.serialNumber);
+        }
+        catch (e) {
+            device.sensorTypes = [];
+            this.log.debug(device.name, "sensor probe failed:", String(e));
+        }
+        const redacted = {};
+        for (const [key, value] of Object.entries(device)) {
+            if (key === "capabilities" || key === "sensorTypes")
+                continue;
+            redacted[key] = /serial|mac|ssid|email|owner|user|ip$|id$/i.test(key)
+                ? "<redacted>"
+                : value;
+        }
+        this.log.warn(`"${device.name}" is a model this plugin doesn't recognise yet ("${device.model}"). ` +
+            "Basic controls will work and sensors are detected automatically: " +
+            (device.sensorTypes.join(", ") || "none") +
+            ". To help add full support, please share this line in a GitHub issue: " +
+            JSON.stringify({ device: redacted, sensors: device.sensorTypes }));
     }
     /**
      * Restore a cached accessory (refreshing its context) or create and register a

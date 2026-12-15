@@ -16,8 +16,24 @@ Exposes your Molekule devices to Apple HomeKit — power, fan speed, Auto (smart
 | Air Mini / Air Mini Basic | 5 | — | — |
 | Air Mini Pro (Air Mini+) | 5 | ✅ | PM2.5 |
 | Air Pro (Sequoia) | 6 | ✅ (+ Quiet) | PM2.5, PM10, VOC, CO₂, Humidity |
+| PECOAir+ (new) | ? | ? | Detected automatically — see [below](#pecoair-and-other-new-models) |
 
-Names are pulled from the Molekule app. Unknown models fall back to sensible defaults (6 speeds, no auto/sensors).
+Names are pulled from the Molekule app. Models the plugin doesn't recognise yet get basic controls (power, a 6-step fan speed, filter life), and their sensors are detected automatically from what the Molekule API reports.
+
+### PECOAir+ and other new models
+
+Molekule's new **PECOAir+** has sensors earlier models don't (temperature and "true" CO₂, alongside PM, VOC and humidity) and new modes (Auto Protect, Sleep, Deep Clean). It isn't fully supported yet because no one has shared its details, and Molekule's API doesn't reveal anything about a model until it's on someone's account.
+
+What should already work: power, fan speed, filter life, and any sensors the API reports for it (air quality, CO₂, humidity and temperature). Auto mode and the new modes aren't wired up yet — Sleep or Deep Clean show in HomeKit as the purifier being on.
+
+**Have a PECOAir+ (or another model that isn't recognised) and want it supported?** You can help in a couple of minutes:
+
+1. Install the latest version of the plugin and restart Homebridge.
+2. In the Homebridge log, find the warning that starts with *"… is a model this plugin doesn't recognise yet"*. It lists the device's model name and the readings it reports, with the serial number and other identifiers removed.
+3. If you can, also switch the purifier through its modes in the Molekule app (Auto Protect, Sleep, Deep Clean) and note any *"reported a mode this plugin doesn't know yet"* lines.
+4. Open an issue on [GitHub Issues](https://github.com/QandnotU/homebridge-molekule/issues) titled "Support for &lt;model&gt;" and paste those lines, plus how many fan speeds the Molekule app shows.
+
+That's everything needed to add the model properly.
 
 ## Installation
 
@@ -52,6 +68,7 @@ Configure via the Homebridge UI (recommended), or add a platform block to `confi
   "hideAirQualitySensor": false,
   "hideHumiditySensor": false,
   "hideFilterSensor": false,
+  "hideTemperatureSensor": false,
   "pollInterval": 30
 }
 ```
@@ -70,6 +87,7 @@ Configure via the Homebridge UI (recommended), or add a platform block to `confi
 | `hideAirQualitySensor` | `false` | Don't expose the Air Quality sensor (rating, PM2.5, PM10, VOC). |
 | `hideHumiditySensor` | `false` | Don't expose the Humidity sensor (Air Pro). |
 | `hideFilterSensor` | `false` | Don't expose filter life or the **Change Filter** warning. |
+| `hideTemperatureSensor` | `false` | Don't expose the Temperature sensor (only on models that report temperature, e.g. PECOAir+). |
 | `pollInterval` | `30` | How often (seconds) device state is refreshed from the Molekule API. HomeKit changes apply instantly; this governs how fast changes made elsewhere show up. |
 
 > ⚠️ Use the correct password — repeated failed logins can require a full Molekule password reset.
@@ -84,6 +102,7 @@ Each device appears as an **Air Purifier** accessory with, depending on the mode
 - **Air quality** — Air Quality, PM2.5/PM10/VOC on an Air Quality sensor
 - **CO₂** — a dedicated CO₂ sensor with a detected/normal alarm, or level-only (Air Pro)
 - **Humidity** — a Humidity sensor (Air Pro)
+- **Temperature** — a Temperature sensor (models that report it, e.g. PECOAir+)
 - **Quiet Mode** — optional switch (Air Pro, when `quietMode` is enabled)
 
 Each sensor can be hidden in the plugin settings; hidden sensors are removed from HomeKit on the next Homebridge restart.

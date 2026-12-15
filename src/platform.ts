@@ -11,6 +11,7 @@ import { PLATFORM_NAME, PLUGIN_NAME } from "./settings";
 import { MolekulePlatformAccessory } from "./platformAccessory";
 import { HttpAJAX } from "./cognito";
 import { models } from "./devices.json";
+import { aqiReport } from "./aqiReport";
 
 export interface queryResponse {
   content: deviceData[];
@@ -27,6 +28,8 @@ interface deviceData {
   aqi: string;
   silent: string;
   capabilities: capabilities;
+  /** Reading types detected from the API, only set for unrecognised models. */
+  sensorTypes?: string[];
 }
 interface capabilities {
   MaxFanSpeed: number;
@@ -136,23 +139,17 @@ export class MolekuleHomebridgePlatform implements DynamicPlatformPlugin {
     // UUIDs we want to keep this run; anything cached but not listed here is removed.
     const keep = new Set<string>();
 
-    devicesQuery.content.forEach((device: deviceData) => {
+    for (const device of devicesQuery.content) {
       try {
         this.log.debug("found device from API: " + JSON.stringify(device));
 
         if (this.config.excludeAirMiniPlus && device.model === "Air Mini Pro") {
           this.log.info("Excluding Air Mini+ device:", device.name);
-          return; // not kept -> removed by the cleanup pass below
+          continue; // not kept -> removed by the cleanup pass below
         }
 
         device.capabilities = Models[device.model];
-        if (!device.capabilities) {
-          this.log.info(
-            "The device",
-            device.name,
-            "is not a known model. Using default values.",
-          );
-        }
+        if (!device.capabilities) await this.describeUnknownModel(device);
 
         // Main air-purifier accessory.
         const uuid = this.api.hap.uuid.generate(device.serialNumber);
@@ -172,7 +169,7 @@ export class MolekuleHomebridgePlatform implements DynamicPlatformPlugin {
           "Failed to set up device " + (device?.name ?? "?") + ": " + e,
         );
       }
-    });
+    }
 
     // Remove any cached accessories that are no longer wanted (device gone,
     // excluded, or Quiet Mode disabled).
@@ -184,6 +181,37 @@ export class MolekuleHomebridgePlatform implements DynamicPlatformPlugin {
         ]);
       }
     });
+  }
+
+  /**
+   * For a model not listed in devices.json, work out which sensors it has from
+   * the readings the API actually returns, and log one line describing the
+   * device so its owner can share it (in a GitHub issue) to get the model
+   * added properly. Identifiers such as the serial number are redacted.
+   */
+  private async describeUnknownModel(device: deviceData): Promise<void> {
+    try {
+      device.sensorTypes = await new aqiReport(this.requester).getSensorTypes(
+        device.serialNumber,
+      );
+    } catch (e) {
+      device.sensorTypes = [];
+      this.log.debug(device.name, "sensor probe failed:", String(e));
+    }
+    const redacted: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(device)) {
+      if (key === "capabilities" || key === "sensorTypes") continue;
+      redacted[key] = /serial|mac|ssid|email|owner|user|ip$|id$/i.test(key)
+        ? "<redacted>"
+        : value;
+    }
+    this.log.warn(
+      `"${device.name}" is a model this plugin doesn't recognise yet ("${device.model}"). ` +
+        "Basic controls will work and sensors are detected automatically: " +
+        (device.sensorTypes.join(", ") || "none") +
+        ". To help add full support, please share this line in a GitHub issue: " +
+        JSON.stringify({ device: redacted, sensors: device.sensorTypes }),
+    );
   }
 
   /**
